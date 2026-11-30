@@ -1,0 +1,8 @@
+source,target
+https://old-winery.example/product/tinto-vall-de-sequer-2021,/products/tinto-vall-de-sequer-2021
+https://old-winery.example/product/tinto-vall-de-sequer-2021/,/products/tinto-vall-de-sequer-2021
+https://old-winery.example/category/tintos,/collections/tintos
+https://old-winery.example/category/blancos?sort=price,/collections/blancos
+/index.php?route=product/product&product_id=42,/products/blanco-meseta-2022
+/tintos,/tintos
+https://old-winery.example/sobre-nosotros,/pages/la-bodega
