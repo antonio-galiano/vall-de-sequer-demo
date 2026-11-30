@@ -1,0 +1,84 @@
+<div
+  class="caja-seccion"
+  style="
+    --caja-padding-start: {{ section.settings.padding_top }}px;
+    --caja-padding-end: {{ section.settings.padding_bottom }}px;
+  "
+>
+  {% if section.settings.titulo != blank %}
+    <h2 class="caja-seccion__titulo">{{ section.settings.titulo }}</h2>
+  {% endif %}
+  {% if section.settings.entradilla != blank %}
+    <p class="caja-seccion__entradilla">{{ section.settings.entradilla }}</p>
+  {% endif %}
+
+  {% content_for 'block', type: 'caja-vinos', id: 'configurador' %}
+</div>
+
+{% stylesheet %}
+  .caja-seccion {
+    width: 100%;
+    max-width: var(--page-content-width);
+    margin-inline: auto;
+    padding-block: var(--caja-padding-start) var(--caja-padding-end);
+    padding-inline: var(--page-margin);
+    display: flex;
+    flex-direction: column;
+    gap: var(--padding-sm);
+  }
+
+  .caja-seccion__titulo {
+    margin: 0;
+  }
+
+  .caja-seccion__entradilla {
+    margin: 0 0 var(--padding-sm);
+    max-width: 60ch;
+    color: var(--color-foreground-subdued);
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "Caja a medida",
+  "settings": [
+    {
+      "type": "text",
+      "id": "titulo",
+      "label": "Título",
+      "default": "Monta tu caja"
+    },
+    {
+      "type": "textarea",
+      "id": "entradilla",
+      "label": "Entradilla",
+      "default": "Elige 4, 8 o 12 botellas. Cuantas más lleves, menos pagas por botella, y desde 6 los portes corren de nuestra cuenta."
+    },
+    {
+      "type": "range",
+      "id": "padding_top",
+      "label": "Espacio superior",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "px",
+      "default": 48
+    },
+    {
+      "type": "range",
+      "id": "padding_bottom",
+      "label": "Espacio inferior",
+      "min": 0,
+      "max": 120,
+      "step": 4,
+      "unit": "px",
+      "default": 48
+    }
+  ],
+  "presets": [
+    {
+      "name": "Caja a medida"
+    }
+  ]
+}
+{% endschema %}

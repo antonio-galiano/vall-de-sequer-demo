@@ -1,0 +1,952 @@
+{% doc %}
+  Renders a mix-and-match wine box builder.
+
+  @example
+  {% content_for 'block', type: 'caja-vinos', id: 'caja-vinos' %}
+{% enddoc %}
+
+{% liquid
+  assign coleccion = block.settings.coleccion
+  if coleccion.products == nil
+    assign coleccion = collections[block.settings.coleccion]
+  endif
+  assign productos = coleccion.products
+  assign umbral = block.settings.envio_gratis_desde
+  assign tamanos = '4,8,12' | split: ','
+  assign tipos = ''
+  for producto in productos limit: 50
+    assign tipo = producto.type | strip
+    unless tipo == blank
+      unless tipos contains tipo
+        assign tipos = tipos | append: tipo | append: '|'
+      endunless
+    endunless
+  endfor
+  assign lista_tipos = tipos | split: '|'
+%}
+
+<caja-vinos
+  class="caja"
+  data-tamano="{{ block.settings.tamano_inicial }}"
+  data-dto8="{{ block.settings.descuento_8 }}"
+  data-dto12="{{ block.settings.descuento_12 }}"
+  data-enviodesde="{{ umbral }}"
+  data-enviocoste="{{ block.settings.coste_envio | times: 100 }}"
+  data-moneda="{{ cart.currency.iso_code }}"
+  data-en-cesta="{{ cart.item_count }}"
+  data-bruto-cesta="{{ cart.total_price }}"
+  style="--caja-columnas: {{ block.settings.columnas }};"
+  {{ block.shopify_attributes }}
+>
+  <div class="caja__panel">
+    <fieldset class="caja__tamanos" ref="tamanos">
+      <legend class="caja__legend">{{ block.settings.titulo_tamano }}</legend>
+      {% for n in tamanos %}
+        <label class="caja__tamano" data-n="{{ n }}">
+          <input
+            type="radio"
+            name="caja-tamano-{{ block.id }}"
+            value="{{ n }}"
+            class="caja__radio"
+            on:change="/elegirTamano"
+            {% if n == block.settings.tamano_inicial %}
+              checked
+            {% endif %}
+          >
+          <span class="caja__tamano-n">{{ n }}</span>
+          <span class="caja__tamano-txt">{{ block.settings.palabra_botellas }}</span>
+          <span class="caja__tamano-dto" data-dto-para="{{ n }}"></span>
+        </label>
+      {% endfor %}
+    </fieldset>
+
+    <div class="caja__crate" ref="crate" role="img" aria-live="polite" aria-label="Estado de la caja"></div>
+
+    <p class="caja__resumen" ref="resumen" aria-live="polite"></p>
+
+    <div class="caja__acciones">
+      <button type="button" class="caja__ghost" on:click="/completar">
+        {{ block.settings.texto_completar }}
+      </button>
+      <button type="button" class="caja__ghost" on:click="/vaciar">
+        {{ block.settings.texto_vaciar }}
+      </button>
+    </div>
+
+    <dl class="caja__totales">
+      <div><dt>Subtotal</dt><dd ref="subtotal"></dd></div>
+      <div ref="filaAhorro" hidden><dt>Descuento de caja</dt><dd ref="ahorro"></dd></div>
+      <div><dt>Envío</dt><dd ref="envio"></dd></div>
+      <div class="caja__total"><dt>Total</dt><dd ref="total"></dd></div>
+    </dl>
+
+    <button type="button" class="caja__cta" ref="cta" on:click="/anadir" disabled></button>
+    <p class="caja__error" ref="error" role="alert" hidden></p>
+  </div>
+
+  <div class="caja__barra" ref="barra" aria-hidden="true">
+    <div class="caja__barra-info">
+      <span class="caja__barra-resumen" ref="barraResumen"></span>
+      <span class="caja__barra-total" ref="barraTotal"></span>
+    </div>
+    <button type="button" class="caja__cta caja__cta--barra" ref="barraCta" on:click="/anadir" disabled></button>
+  </div>
+
+  <div class="caja__catalogo">
+    {% if lista_tipos.size > 1 %}
+      <div class="caja__filtros" role="group" aria-label="Filtrar por tipo">
+        <button type="button" class="caja__filtro is-activo" data-filtro="" on:click="/filtrar">
+          {{ block.settings.texto_todos }}
+        </button>
+        {% for tipo in lista_tipos %}
+          <button type="button" class="caja__filtro" data-filtro="{{ tipo | escape }}" on:click="/filtrar">
+            {{ tipo }}
+          </button>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <ul class="caja__rejilla" ref="rejilla" role="list">
+      {% for producto in productos limit: 50 %}
+        {% assign v = producto.selected_or_first_available_variant %}
+        {% if v == nil %}
+          {% continue %}
+        {% endif %}
+        <li
+          class="caja__vino"
+          data-id="{{ v.id }}"
+          data-precio="{{ v.price }}"
+          data-tipo="{{ producto.type | escape }}"
+          data-sigla="{{ producto.title | truncate: 14, '' | upcase | escape }}"
+          {% unless v.available %}
+            data-agotado="true"
+          {% endunless %}
+        >
+          <div class="caja__foto">
+            {% if producto.featured_image %}
+              {{
+                producto.featured_image
+                | image_url: width: 320
+                | image_tag: loading: 'lazy', widths: '160,240,320', alt: producto.title
+              }}
+            {% else %}
+              {{ 'product-1' | placeholder_svg_tag: 'caja__placeholder' }}
+            {% endif %}
+          </div>
+          <p class="caja__nombre">{{ producto.title }}</p>
+          <p class="caja__meta">
+            {{ producto.type }}
+            <span class="caja__precio">{{ v.price | money }}</span>
+          </p>
+          {% if v.available %}
+            <div class="caja__stepper">
+              <button
+                type="button"
+                class="caja__paso"
+                on:click="/restar"
+                aria-label="Quitar una de {{ producto.title | escape }}"
+              >
+                −
+              </button>
+              <output class="caja__cant" data-cant-de="{{ v.id }}">0</output>
+              <button
+                type="button"
+                class="caja__paso"
+                on:click="/sumar"
+                aria-label="Añadir una de {{ producto.title | escape }}"
+              >
+                +
+              </button>
+            </div>
+          {% else %}
+            <p class="caja__agotado">{{ block.settings.texto_agotado }}</p>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+</caja-vinos>
+
+{% stylesheet %}
+  .caja {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--padding-lg);
+    width: 100%;
+    max-width: var(--page-content-width);
+    margin-inline: auto;
+  }
+
+  .caja__panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--padding-sm);
+    background: var(--color-background);
+    border: 1px solid var(--color-border);
+    border-radius: var(--style-border-radius-md);
+    padding: var(--padding-md);
+  }
+
+  .caja__legend {
+    font-weight: 600;
+    padding: 0 0 8px;
+  }
+
+  .caja__tamanos {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .caja__tamano {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 12px 4px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--style-border-radius-buttons-primary);
+    cursor: pointer;
+    text-align: center;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .caja__tamano:has(:checked) {
+    border-color: var(--color-primary-button-background);
+    background: color-mix(in oklab, var(--color-primary-button-background) 8%, transparent);
+  }
+
+  .caja__tamano:has(:focus-visible) {
+    outline: 2px solid var(--color-primary-button-background);
+    outline-offset: 2px;
+  }
+
+  .caja__radio {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .caja__tamano-n {
+    font-size: 1.5rem;
+    line-height: 1.1;
+    font-weight: 700;
+  }
+
+  .caja__tamano-txt,
+  .caja__tamano-dto {
+    font-size: 0.75rem;
+    opacity: 0.75;
+  }
+
+  .caja__crate {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .caja__hueco {
+    aspect-ratio: 1 / 2.4;
+    max-height: 76px;
+    border: 1px dashed var(--color-border);
+    border-radius: var(--style-border-radius-md);
+    display: grid;
+    place-items: center;
+    font-size: 0.55rem;
+    letter-spacing: 0.04em;
+    text-align: center;
+    padding: 2px;
+    overflow: hidden;
+    opacity: 0.55;
+  }
+
+  .caja__hueco.is-lleno {
+    border-style: solid;
+    border-color: var(--color-primary-button-background);
+    background: var(--color-primary-button-background);
+    color: var(--color-primary-button-text);
+    opacity: 1;
+  }
+
+  .caja__resumen {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .caja__acciones {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .caja__ghost {
+    flex: 1 1 auto;
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: var(--style-border-radius-buttons-secondary);
+    padding: 8px 12px;
+    color: inherit;
+    font-size: 0.85rem;
+  }
+
+  .caja__ghost:hover {
+    border-color: var(--color-primary-button-background);
+  }
+
+  .caja__totales {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.9rem;
+  }
+
+  .caja__totales div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .caja__totales dt,
+  .caja__totales dd {
+    margin: 0;
+  }
+
+  .caja__total {
+    font-weight: 700;
+    border-top: 1px solid var(--color-border);
+    padding-top: 6px;
+  }
+
+  .caja__cta {
+    background: var(--color-primary-button-background);
+    color: var(--color-primary-button-text);
+    border: 0;
+    border-radius: var(--style-border-radius-buttons-primary);
+    padding: 14px 16px;
+    font-weight: 600;
+  }
+
+  .caja__cta[disabled] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .caja__error {
+    margin: 0;
+    color: var(--color-foreground);
+    font-size: 0.85rem;
+  }
+
+  .caja__filtros {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+
+  .caja__filtro {
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 0.8rem;
+    color: inherit;
+  }
+
+  .caja__filtro.is-activo {
+    background: var(--color-foreground);
+    color: var(--color-background);
+    border-color: var(--color-foreground);
+  }
+
+  .caja__rejilla {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .caja__vino {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--style-border-radius-md);
+    padding: 10px;
+    transition: border-color 0.15s ease;
+  }
+
+  .caja__vino.is-elegido {
+    border-color: var(--color-primary-button-background);
+  }
+
+  .caja__vino[hidden] {
+    display: none;
+  }
+
+  .caja__foto {
+    aspect-ratio: 3 / 4;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .caja__foto img,
+  .caja__foto svg {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .caja__nombre {
+    margin: 0;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  .caja__meta {
+    margin: 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.8rem;
+    opacity: 0.8;
+  }
+
+  .caja__precio {
+    font-weight: 600;
+    opacity: 1;
+  }
+
+  .caja__stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--style-border-radius-buttons-secondary);
+    padding: 2px;
+  }
+
+  .caja__paso {
+    background: none;
+    border: 0;
+    color: inherit;
+    font-size: 1.1rem;
+    line-height: 1;
+    padding: 6px 12px;
+    min-width: 44px;
+    min-height: 36px;
+  }
+
+  .caja__paso[disabled] {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+
+  .caja__cant {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .caja__agotado {
+    margin: auto 0 0;
+    font-size: 0.8rem;
+    opacity: 0.6;
+  }
+
+  .caja__barra {
+    display: none;
+  }
+
+  @media screen and (max-width: 749px) {
+    .caja__barra {
+      position: fixed;
+      inset-inline: 0;
+      bottom: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: var(--padding-sm);
+      padding: var(--padding-sm) var(--padding-md);
+      padding-bottom: calc(var(--padding-sm) + env(safe-area-inset-bottom));
+      background: var(--color-background);
+      border-top: 1px solid var(--color-border);
+      box-shadow: 0 -6px 20px rgb(0 0 0 / 8%);
+    }
+
+    .caja__barra-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .caja__barra-resumen {
+      font-size: 0.78rem;
+      color: var(--color-foreground-subdued);
+    }
+
+    .caja__barra-total {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .caja__cta--barra {
+      flex: 0 0 auto;
+      padding-inline: var(--padding-md);
+      white-space: nowrap;
+    }
+
+    .caja__panel .caja__cta {
+      display: none;
+    }
+
+    .caja__catalogo {
+      padding-bottom: 88px;
+    }
+  }
+
+  @media screen and (min-width: 750px) {
+    .caja {
+      grid-template-columns: minmax(300px, 340px) 1fr;
+      align-items: start;
+    }
+
+    .caja__panel {
+      position: sticky;
+      top: var(--padding-md);
+    }
+
+    .caja__rejilla {
+      grid-template-columns: repeat(var(--caja-columnas, 3), minmax(0, 1fr));
+    }
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  class CajaVinos extends HTMLElement {
+    connectedCallback() {
+      this.tamano = Number(this.dataset.tamano) || 12;
+      this.enCesta = Number(this.dataset.enCesta) || 0;
+      this.brutoCesta = Number(this.dataset.brutoCesta) || 0;
+      this.envioDesde = Number(this.dataset.enviodesde) || 0;
+      this.envioCoste = Number(this.dataset.enviocoste) || 0;
+      this.cantidades = new Map();
+      this.filtro = '';
+      this.enviando = false;
+
+      this.refs = {};
+      this.querySelectorAll('[ref]').forEach((el) => {
+        this.refs[el.getAttribute('ref')] = el;
+      });
+
+      this.vinos = [...this.querySelectorAll('.caja__vino')].map((el) => ({
+        el,
+        id: el.dataset.id,
+        precio: Number(el.dataset.precio),
+        tipo: el.dataset.tipo || '',
+        sigla: el.dataset.sigla || '',
+        agotado: el.dataset.agotado === 'true',
+      }));
+
+      this.addEventListener('click', this.alPulsar);
+      this.addEventListener('change', this.alCambiar);
+      this.pintar();
+    }
+
+    disconnectedCallback() {
+      this.removeEventListener('click', this.alPulsar);
+      this.removeEventListener('change', this.alCambiar);
+    }
+
+    alCambiar = (evento) => {
+      const radio = evento.target.closest('.caja__radio');
+      if (!radio) return;
+      this.tamano = Number(radio.value);
+      this.recortar();
+      this.pintar();
+    };
+
+    alPulsar = (evento) => {
+      const boton = evento.target.closest('button');
+      if (!boton) return;
+      const accion = boton.getAttribute('on:click');
+      const vino = boton.closest('.caja__vino');
+
+      if (accion === '/sumar' && vino) this.ajustar(vino.dataset.id, 1);
+      else if (accion === '/restar' && vino) this.ajustar(vino.dataset.id, -1);
+      else if (accion === '/completar') this.completar();
+      else if (accion === '/vaciar') this.vaciar();
+      else if (accion === '/filtrar') this.filtrar(boton);
+      else if (accion === '/anadir') this.anadir();
+    };
+
+    get elegidas() {
+      let n = 0;
+      this.cantidades.forEach((v) => {
+        n += v;
+      });
+      return n;
+    }
+
+    // El escalon lo decide el total del carrito, no el tamano de la caja.
+    // Asi la cifra de aqui es exactamente la que cobra el checkout.
+    escalonPara(unidades) {
+      if (unidades >= 12) return Number(this.dataset.dto12) / 100;
+      if (unidades >= 8) return Number(this.dataset.dto8) / 100;
+      return 0;
+    }
+
+    get totalUnidades() {
+      return this.elegidas + this.enCesta;
+    }
+
+    get descuento() {
+      return this.escalonPara(this.totalUnidades);
+    }
+
+    siguienteEscalon() {
+      const n = this.totalUnidades;
+      for (const [minimo, clave] of [[8, 'dto8'], [12, 'dto12']]) {
+        if (n < minimo) {
+          return { faltan: minimo - n, pct: Number(this.dataset[clave]) };
+        }
+      }
+      return null;
+    }
+
+    ajustar(id, delta) {
+      const actual = this.cantidades.get(id) || 0;
+      if (delta > 0 && this.elegidas >= this.tamano) {
+        this.avisar(`La caja de ${this.tamano} ya está completa.`);
+        return;
+      }
+      const nuevo = actual + delta;
+      if (nuevo <= 0) this.cantidades.delete(id);
+      else this.cantidades.set(id, nuevo);
+      this.avisar('');
+      this.pintar();
+    }
+
+    recortar() {
+      while (this.elegidas > this.tamano) {
+        const ultima = [...this.cantidades.keys()].pop();
+        const n = this.cantidades.get(ultima);
+        if (n > 1) this.cantidades.set(ultima, n - 1);
+        else this.cantidades.delete(ultima);
+      }
+    }
+
+    completar() {
+      const disponibles = this.vinos.filter((v) => !v.agotado);
+      if (!disponibles.length) return;
+      let i = 0;
+      while (this.elegidas < this.tamano) {
+        const v = disponibles[i % disponibles.length];
+        this.cantidades.set(v.id, (this.cantidades.get(v.id) || 0) + 1);
+        i += 1;
+      }
+      this.pintar();
+    }
+
+    vaciar() {
+      this.cantidades.clear();
+      this.avisar('');
+      this.pintar();
+    }
+
+    filtrar(boton) {
+      this.filtro = boton.dataset.filtro || '';
+      this.querySelectorAll('.caja__filtro').forEach((b) => {
+        b.classList.toggle('is-activo', b === boton);
+      });
+      this.vinos.forEach((v) => {
+        v.el.hidden = Boolean(this.filtro) && v.tipo !== this.filtro;
+      });
+    }
+
+    dinero(centimos) {
+      return new Intl.NumberFormat(document.documentElement.lang || 'es-ES', {
+        style: 'currency',
+        currency: this.dataset.moneda || 'EUR',
+      }).format(centimos / 100);
+    }
+
+    avisar(texto) {
+      const { error } = this.refs;
+      if (!error) return;
+      error.textContent = texto;
+      error.hidden = !texto;
+    }
+
+    pintar() {
+      const elegidas = this.elegidas;
+      const faltan = Math.max(0, this.tamano - elegidas);
+      const brutoCaja = this.vinos.reduce(
+        (suma, v) => suma + (this.cantidades.get(v.id) || 0) * v.precio,
+        0
+      );
+      const bruto = brutoCaja + this.brutoCesta;
+      const ahorro = Math.round(bruto * this.descuento);
+      const envio = this.totalUnidades >= this.envioDesde ? 0 : this.envioCoste;
+      const total = bruto - ahorro + envio;
+
+      const siglas = [];
+      this.vinos.forEach((v) => {
+        const n = this.cantidades.get(v.id) || 0;
+        for (let i = 0; i < n; i += 1) siglas.push(v.sigla);
+      });
+
+      const { crate } = this.refs;
+      if (crate) {
+        crate.replaceChildren(
+          ...Array.from({ length: this.tamano }, (_, i) => {
+            const hueco = document.createElement('span');
+            hueco.className = siglas[i] ? 'caja__hueco is-lleno' : 'caja__hueco';
+            hueco.textContent = siglas[i] || String(i + 1);
+            return hueco;
+          })
+        );
+      }
+
+      this.vinos.forEach((v) => {
+        const n = this.cantidades.get(v.id) || 0;
+        const salida = v.el.querySelector('[data-cant-de]');
+        if (salida) salida.textContent = String(n);
+        v.el.classList.toggle('is-elegido', n > 0);
+        const mas = v.el.querySelector('.caja__stepper button:last-of-type');
+        if (mas) mas.disabled = elegidas >= this.tamano;
+        const menos = v.el.querySelector('.caja__stepper button:first-of-type');
+        if (menos) menos.disabled = n === 0;
+      });
+
+      this.querySelectorAll('[data-dto-para]').forEach((el) => {
+        const n = Number(el.dataset.dtoPara);
+        const pct = n >= 12 ? Number(this.dataset.dto12) : n >= 8 ? Number(this.dataset.dto8) : 0;
+        el.textContent = pct ? `−${pct} %` : 'Tarifa';
+      });
+
+      const set = (ref, texto) => {
+        if (this.refs[ref]) this.refs[ref].textContent = texto;
+      };
+      const siguiente = this.siguienteEscalon();
+      const pico = siguiente
+        ? ` · ${siguiente.faltan} más y bajas al ${siguiente.pct} %`
+        : ` · llevas el ${Math.round(this.descuento * 100)} % de descuento`;
+      set('resumen', (faltan
+        ? `${elegidas} de ${this.tamano} elegidas · faltan ${faltan}`
+        : `Caja completa · ${this.tamano} botellas`) + pico);
+      set('subtotal', this.dinero(bruto));
+      set('ahorro', `− ${this.dinero(ahorro)}`);
+      set('envio', envio ? this.dinero(envio) : 'Gratis');
+      set('total', this.dinero(total));
+
+      if (this.refs.filaAhorro) this.refs.filaAhorro.hidden = ahorro === 0;
+
+      const etiquetaCta = this.enviando
+        ? 'Añadiendo…'
+        : faltan
+          ? `Faltan ${faltan}`
+          : `Añadir la caja · ${this.dinero(total)}`;
+      for (const nombre of ['cta', 'barraCta']) {
+        const boton = this.refs[nombre];
+        if (!boton) continue;
+        boton.disabled = faltan > 0 || this.enviando;
+        boton.textContent = nombre === 'barraCta' && !faltan && !this.enviando
+          ? 'Añadir la caja'
+          : etiquetaCta;
+      }
+      set('barraResumen', (faltan
+        ? `${elegidas} de ${this.tamano} · faltan ${faltan}`
+        : `Caja completa · ${this.tamano}`)
+        + (siguiente ? ` · ${siguiente.faltan} más → ${siguiente.pct} %` : ''));
+      set('barraTotal', this.dinero(total));
+      if (this.refs.barra) {
+        this.refs.barra.setAttribute('aria-hidden', elegidas === 0 ? 'true' : 'false');
+      }
+    }
+
+    async anadir() {
+      if (this.enviando || this.elegidas < this.tamano) return;
+      this.enviando = true;
+      this.avisar('');
+      this.pintar();
+
+      const referencia = `caja-${this.tamano}-${Date.now().toString(36)}`;
+      const items = [...this.cantidades.entries()].map(([id, quantity]) => ({
+        id: Number(id),
+        quantity,
+        properties: {
+          _caja: referencia,
+          Caja: `Caja a medida de ${this.tamano}`,
+        },
+      }));
+
+      try {
+        const respuesta = await fetch(`${window.Shopify.routes.root}cart/add.js`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ items }),
+        });
+        const datos = await respuesta.json();
+        if (!respuesta.ok) {
+          throw new Error(datos.description || datos.message || 'No se pudo añadir la caja.');
+        }
+        this.dispatchEvent(
+          new CustomEvent('cart:update', {
+            bubbles: true,
+            detail: { source: 'caja-vinos', referencia },
+          })
+        );
+        this.vaciar();
+      } catch (fallo) {
+        this.avisar(fallo.message);
+      } finally {
+        this.enviando = false;
+        this.pintar();
+      }
+    }
+  }
+
+  if (!customElements.get('caja-vinos')) {
+    customElements.define('caja-vinos', CajaVinos);
+  }
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "Caja a medida",
+  "settings": [
+    {
+      "type": "collection",
+      "id": "coleccion",
+      "label": "Colección de botellas"
+    },
+    {
+      "type": "header",
+      "content": "Tamaños y descuentos"
+    },
+    {
+      "type": "select",
+      "id": "tamano_inicial",
+      "label": "Tamaño preseleccionado",
+      "default": "12",
+      "options": [
+        { "value": "4", "label": "4" },
+        { "value": "8", "label": "8" },
+        { "value": "12", "label": "12" }
+      ]
+    },
+    {
+      "type": "range",
+      "id": "descuento_8",
+      "label": "Descuento con 8 botellas",
+      "min": 0,
+      "max": 25,
+      "step": 1,
+      "unit": "%",
+      "default": 5
+    },
+    {
+      "type": "range",
+      "id": "descuento_12",
+      "label": "Descuento con 12 botellas",
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "%",
+      "default": 10
+    },
+    {
+      "type": "header",
+      "content": "Envío"
+    },
+    {
+      "type": "range",
+      "id": "envio_gratis_desde",
+      "label": "Envío gratis desde",
+      "min": 0,
+      "max": 12,
+      "step": 1,
+      "unit": "ud",
+      "default": 6
+    },
+    {
+      "type": "range",
+      "id": "coste_envio",
+      "label": "Coste de envío por debajo del umbral",
+      "min": 0,
+      "max": 20,
+      "step": 1,
+      "unit": "€",
+      "default": 5
+    },
+    {
+      "type": "header",
+      "content": "Presentación"
+    },
+    {
+      "type": "range",
+      "id": "columnas",
+      "label": "Columnas en escritorio",
+      "min": 2,
+      "max": 5,
+      "step": 1,
+      "default": 3
+    },
+    {
+      "type": "text",
+      "id": "titulo_tamano",
+      "label": "Título del paso de tamaño",
+      "default": "Elige el tamaño de tu caja"
+    },
+    {
+      "type": "text",
+      "id": "palabra_botellas",
+      "label": "Palabra para las unidades",
+      "default": "botellas"
+    },
+    {
+      "type": "text",
+      "id": "texto_completar",
+      "label": "Botón completar",
+      "default": "Completar con las más pedidas"
+    },
+    {
+      "type": "text",
+      "id": "texto_vaciar",
+      "label": "Botón vaciar",
+      "default": "Vaciar"
+    },
+    {
+      "type": "text",
+      "id": "texto_todos",
+      "label": "Filtro sin filtrar",
+      "default": "Todos"
+    },
+    {
+      "type": "text",
+      "id": "texto_agotado",
+      "label": "Texto de agotado",
+      "default": "Agotado"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Caja a medida"
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,174 @@
+{% doc %}
+  Renders the tasting data of a wine as a definition list.
+
+  Reads the `vino` metafield namespace. Rows whose metafield is absent are not
+  rendered at all: a vermouth has no vintage, and printing "Sin añada" would
+  have forced the field to be a string and lost the integer.
+
+  @example
+  {% content_for 'block', type: 'ficha-vino', id: 'ficha-vino' %}
+{% enddoc %}
+
+{% liquid
+  assign m = product.metafields.vino
+  assign hay_dato = false
+  if m.anada or m.variedad or m.graduacion or m.temperatura or m.crianza
+    assign hay_dato = true
+  endif
+%}
+
+{% if hay_dato %}
+  <div class="ficha-vino" {{ block.shopify_attributes }}>
+    {% if block.settings.titulo != blank %}
+      <h3 class="ficha-vino__titulo">{{ block.settings.titulo }}</h3>
+    {% endif %}
+
+    <dl class="ficha-vino__datos">
+      {% if m.anada %}
+        <div class="ficha-vino__fila">
+          <dt>Añada</dt>
+          <dd>{{ m.anada.value }}</dd>
+        </div>
+      {% endif %}
+
+      {% if m.variedad %}
+        <div class="ficha-vino__fila">
+          <dt>Variedad</dt>
+          <dd>{{ m.variedad.value | join: ', ' }}</dd>
+        </div>
+      {% endif %}
+
+      {% if m.crianza %}
+        <div class="ficha-vino__fila">
+          <dt>Crianza</dt>
+          <dd>{{ m.crianza.value }}</dd>
+        </div>
+      {% endif %}
+
+      {% if m.graduacion %}
+        {%- assign grados = m.graduacion.value | round: 1 | replace: '.', ',' -%}
+        <div class="ficha-vino__fila">
+          <dt>Graduación</dt>
+          <dd>{{ grados }} % vol.</dd>
+        </div>
+      {% endif %}
+
+      {% if m.temperatura %}
+        <div class="ficha-vino__fila">
+          <dt>Servir a</dt>
+          <dd>{{ m.temperatura.value }} °C</dd>
+        </div>
+      {% endif %}
+
+      {% if product.selected_or_first_available_variant.sku != blank %}
+        <div class="ficha-vino__fila">
+          <dt>Referencia</dt>
+          <dd>{{ product.selected_or_first_available_variant.sku }}</dd>
+        </div>
+      {% endif %}
+    </dl>
+
+    {% if m.maridaje %}
+      <div class="ficha-vino__maridaje">
+        <p class="ficha-vino__maridaje-titulo">{{ block.settings.titulo_maridaje }}</p>
+        <ul class="ficha-vino__chips" role="list">
+          {% for plato in m.maridaje.value %}
+            <li class="ficha-vino__chip">{{ plato }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% stylesheet %}
+  .ficha-vino {
+    display: flex;
+    flex-direction: column;
+    gap: var(--padding-sm);
+    width: 100%;
+  }
+
+  .ficha-vino__titulo {
+    margin: 0;
+    font-size: 1rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-foreground-subdued);
+  }
+
+  .ficha-vino__datos {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .ficha-vino__fila {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--padding-md);
+    padding-block: 10px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .ficha-vino__fila dt {
+    margin: 0;
+    color: var(--color-foreground-subdued);
+    flex: 0 0 auto;
+  }
+
+  .ficha-vino__fila dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+  }
+
+  .ficha-vino__maridaje-titulo {
+    margin: 0 0 8px;
+    color: var(--color-foreground-subdued);
+  }
+
+  .ficha-vino__chips {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .ficha-vino__chip {
+    border: 1px solid var(--color-border);
+    border-radius: var(--style-border-radius-pills);
+    padding: 5px 12px;
+    font-size: 0.85rem;
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "Datos del vino",
+  "settings": [
+    {
+      "type": "text",
+      "id": "titulo",
+      "label": "Título",
+      "default": "Ficha técnica"
+    },
+    {
+      "type": "text",
+      "id": "titulo_maridaje",
+      "label": "Título del maridaje",
+      "default": "Marida con"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Datos del vino"
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,38 @@
+{% doc %}
+  Renders a storefront filter label in Spanish.
+
+  Shopify stores filter labels as literal text in the shop's primary locale, so
+  they cannot be translated through translatableResources and there is no
+  mutation to rewrite them. Mapping them here is the only route that does not
+  depend on installing an app and renaming them by hand.
+
+  @param {object} filter - The filter object whose label should be rendered
+
+  @example
+  {% render 'etiqueta-filtro', filter: filter %}
+{% enddoc %}
+
+{%- liquid
+  assign etiqueta = filter.label
+
+  case filter.label
+    when 'Availability'
+      assign etiqueta = 'Disponibilidad'
+    when 'Price'
+      assign etiqueta = 'Precio'
+    when 'Product type'
+      assign etiqueta = 'Tipo de vino'
+    when 'Brand'
+      assign etiqueta = 'Bodega'
+    when 'Vendor'
+      assign etiqueta = 'Bodega'
+    when 'Color'
+      assign etiqueta = 'Color'
+    when 'Size'
+      assign etiqueta = 'Formato'
+    when 'Material'
+      assign etiqueta = 'Variedad'
+  endcase
+
+  echo etiqueta
+-%}
