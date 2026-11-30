@@ -1,0 +1,12 @@
+mutation productImport($input: ProductSetInput!) {
+  productSet(synchronous: false, input: $input) {
+    product {
+      id
+      handle
+    }
+    userErrors {
+      field
+      message
+    }
+  }
+}
