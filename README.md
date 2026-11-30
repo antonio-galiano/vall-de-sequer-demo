@@ -6,10 +6,10 @@ The base is Shopify's Horizon theme. Everything listed under "What I built" belo
 
 ## Live preview
 
-- Store: `FILL_ME` (unpublished, password protected)
-- Storefront password: `FILL_ME`
+- Store: https://vall-de-sequer-aktbgvf8.myshopify.com (development store, password protected)
+- Storefront password: available on request
 
-The store is a development store, so it is not public. The password above opens the preview.
+This is an unpublished development store, so it is not public. Message me for the preview password.
 
 ## Stack
 
